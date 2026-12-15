@@ -23,6 +23,9 @@ on:
   pull_request:
     paths-ignore: *ignored-paths
 
+env:
+  CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+
 jobs:
   version-check:
     name: Check version consistency

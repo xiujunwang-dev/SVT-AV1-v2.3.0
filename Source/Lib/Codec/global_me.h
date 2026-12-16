@@ -18,6 +18,8 @@
 
 void svt_aom_global_motion_estimation(PictureParentControlSet *pcs, EbPictureBufferDesc *input_pic);
 
+void svt_aom_estimate_centered_zoom(PictureParentControlSet *pcs, EbPictureBufferDesc *src);
+
 void compute_global_motion(PictureParentControlSet *pcs, int *frm_corners, int num_frm_corners,
                            EbPictureBufferDesc *det_input_pic, //src frame for detection
                            EbPictureBufferDesc *det_ref_pic, //ref frame for detection

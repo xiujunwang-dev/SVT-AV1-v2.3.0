@@ -141,6 +141,12 @@ typedef enum {
     RESIZE_MODES
 } RESIZE_MODE;
 
+typedef enum {
+    TF_NONE,
+    TF_DEFAULT,
+    TF_CENTERED_ZOOM,
+} TF_MODE;
+
 /** The SvtAv1IntraRefreshType is used to describe the intra refresh type.
 */
 typedef enum SvtAv1IntraRefreshType {
@@ -709,9 +715,10 @@ typedef struct EbSvtAv1EncConfiguration {
     /**
      * @brief Enable use of ALT-REF (temporally filtered) frames.
      *
-     * Default is true.
+     * Default is TF_DEFAULT.
+     * 0: off, 1: default temporal filtering, 2: temporal filtering with centered zoom motion estimation.
      */
-    Bool enable_tf;
+    uint8_t enable_tf;
 
     Bool enable_overlays;
     /**

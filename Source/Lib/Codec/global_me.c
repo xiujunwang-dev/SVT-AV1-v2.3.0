@@ -13,6 +13,7 @@
 #include <stdlib.h>
 
 #include "global_me.h"
+#include "enc_warped_motion.h"
 #include "global_me_cost.h"
 #include "reference_object.h"
 #include "me_process.h"
@@ -377,6 +378,119 @@ void svt_aom_global_motion_estimation(PictureParentControlSet *pcs, EbPictureBuf
                 pcs->is_gm_on = 1;
             }
         }
+    }
+}
+
+typedef struct ZoomModel {
+    int dx, dy, scale;
+} ZoomModel;
+
+static int zoom_grid_error(const EbPictureBufferDesc *src, const EbPictureBufferDesc *ref, ZoomModel model, int offset,
+                           int pitch) {
+    const uint8_t *cur = src->buffer_y + src->org_x + src->org_y * src->stride_y;
+    const uint8_t *buf = ref->buffer_y + ref->org_x + ref->org_y * ref->stride_y;
+    const int      w = src->width, h = src->height;
+    const int      scale_unit = 1 << (GM_ALPHA_PREC_BITS - GM_TRANS_PREC_BITS);
+    int            error      = 0;
+    for (int y = offset; y < h - 16; y += pitch) {
+        const int      sy  = clamp(y * 64 + model.dy + ((y - h / 2) * model.scale) / scale_unit, 0, (h - 1) * 64 - 1);
+        const int      fy  = sy & 63;
+        const uint8_t *row = buf + (sy >> 6) * ref->stride_y;
+        for (int x = offset; x < w - 16; x += pitch) {
+            const int sx     = clamp(x * 64 + model.dx + ((x - w / 2) * model.scale) / scale_unit, 0, (w - 1) * 64 - 1);
+            const int fx     = sx & 63;
+            const uint8_t *p = row + (sx >> 6);
+            const int      top  = (64 - fx) * p[0] + fx * p[1];
+            const int      bot  = (64 - fx) * p[ref->stride_y] + fx * p[ref->stride_y + 1];
+            const int      pred = ((64 - fy) * top + fy * bot + 2048) >> 12;
+            error += abs(cur[y * src->stride_y + x] - pred);
+        }
+    }
+    return error;
+}
+
+static ZoomModel search_zoom_grid(const EbPictureBufferDesc *src, const EbPictureBufferDesc *ref, bool vary_scale) {
+    ZoomModel best = {0, 0, 0};
+    int       cost = zoom_grid_error(src, ref, best, 16, 16);
+    for (int step = 1024; step >= 2; step /= 2) {
+        const ZoomModel origin = best;
+        const int       ds     = MAX(1, step * 1024 / MAX(src->width, src->height));
+        for (int z = -vary_scale; z <= vary_scale; ++z) {
+            for (int y = -1; y <= 1; ++y) {
+                for (int x = -1; x <= 1; ++x) {
+                    if (!x && !y && !z)
+                        continue;
+                    const ZoomModel trial = {origin.dx + x * step, origin.dy + y * step, origin.scale + z * ds};
+                    if (abs(trial.scale) > GM_ALPHA_MAX)
+                        continue;
+                    const int err = zoom_grid_error(src, ref, trial, 16, 16);
+                    if (err < cost) {
+                        best = trial;
+                        cost = err;
+                    }
+                }
+            }
+        }
+    }
+    return best;
+}
+
+static bool fit_centered_zoom(EbPictureBufferDesc *src, EbPictureBufferDesc *ref, EbWarpedMotionParams *wm) {
+    if (src->width != ref->width || src->height != ref->height)
+        return false;
+    const ZoomModel zoom = search_zoom_grid(src, ref, true);
+    if (!zoom.scale)
+        return false;
+    const ZoomModel pan = search_zoom_grid(src, ref, false);
+    if (zoom_grid_error(src, ref, zoom, 20, 8) * 10 >= zoom_grid_error(src, ref, pan, 20, 8) * 9)
+        return false;
+
+    const int    w = src->width, h = src->height;
+    const double delta     = (double)zoom.scale / (1 << GM_ALPHA_PREC_BITS);
+    const double params[8] = {
+        zoom.dx / 64.0 - delta * (w / 2), zoom.dy / 64.0 - delta * (h / 2), 1 + delta, 0, 0, 1 + delta, 0, 0};
+    svt_av1_convert_model_to_params(params, wm);
+    if (!svt_get_shear_params(wm))
+        return false;
+    uint8_t       *cur = src->buffer_y + src->org_x + src->org_y * src->stride_y;
+    uint8_t       *buf = ref->buffer_y + ref->org_x + ref->org_y * ref->stride_y;
+    const uint32_t sad = svt_nxm_sad_kernel(buf, ref->stride_y, cur, src->stride_y, h, w);
+    if (!sad)
+        return false;
+    const int64_t err  = svt_av1_warp_error(wm, buf, w, h, ref->stride_y, cur, 0, 0, w, h, src->stride_y, 0, 0, 0, sad);
+    const int     cost = svt_aom_gm_get_params_cost(wm, &default_warp_params, 0);
+    return svt_av1_is_enough_erroradvantage((double)err / sad, cost, GM_ERRORADV_TR_0);
+}
+
+void svt_aom_estimate_centered_zoom(PictureParentControlSet *pcs, EbPictureBufferDesc *src) {
+    const EbSvtAv1EncConfiguration *cfg = &pcs->scs->static_config;
+    if (pcs->enc_mode != ENC_M4 || cfg->tune != 0 || cfg->encoder_bit_depth != EB_EIGHT_BIT ||
+        cfg->pred_structure != SVT_AV1_PRED_RANDOM_ACCESS || cfg->pass != ENC_SINGLE_PASS ||
+        cfg->rate_control_mode != SVT_AV1_RC_MODE_CQP_OR_CRF || cfg->enable_adaptive_quantization != 2 ||
+        cfg->resize_mode != RESIZE_NONE || cfg->superres_mode != SUPERRES_NONE ||
+        pcs->scs->input_resolution > INPUT_SIZE_720p_RANGE || MIN(src->width, src->height) < 128)
+        return;
+
+    pcs->is_gm_on   = 0;
+    const int lists = pcs->slice_type == P_SLICE ? 1 : 2;
+    for (int list = 0; list < lists; ++list) {
+        const int count = list ? pcs->ref_list1_count_try : pcs->ref_list0_count_try;
+        for (int i = 0; i < count; ++i) {
+            EbPaReferenceObject *ref = pcs->ref_pa_pic_ptr_array[list][i]->object_ptr;
+            EbWarpedMotionParams wm  = default_warp_params;
+            if (!fit_centered_zoom(src, ref->input_padded_pic, &wm))
+                continue;
+            pcs->svt_aom_global_motion_estimation[list][i] = wm;
+            pcs->is_global_motion[list][i]                 = TRUE;
+            pcs->is_gm_on                                  = 1;
+            break;
+        }
+    }
+    if (pcs->is_gm_on) {
+        pcs->gm_downsample_level  = GM_FULL;
+        pcs->gm_ctrls.bipred_only = 0;
+        pcs->gm_ctrls.inj_psq_glb = TRUE;
+        pcs->gm_ctrls.enabled     = 1;
     }
 }
 

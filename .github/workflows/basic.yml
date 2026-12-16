@@ -363,9 +363,10 @@ jobs:
     env:
       CC: gcc
       CXX: g++
-      CFLAGS: -Werror -Wshadow -pipe
+      # The v2.3.0 reference predates the GCC diagnostics fixed in the candidate.
+      CFLAGS: -Werror -Wshadow -pipe -Wno-error=calloc-transposed-args -Wno-error=maybe-uninitialized
       CXXFLAGS: -Werror -Wshadow -pipe
-      LDFLAGS: -static -static-libgcc -static-libstdc++ -Werror -Wshadow -pipe
+      LDFLAGS: -static -static-libgcc -static-libstdc++ -Werror -Wshadow -pipe -Wno-error=maybe-uninitialized
       DEBIAN_FRONTEND: noninteractive
     steps:
       - name: Checkout target/default branch

@@ -1837,7 +1837,7 @@ static INLINE void compute_stats_win5_avx2(const int16_t *const d, const int32_t
         do {
             const int16_t *di  = d + i - 1;
             const int16_t *d_j = d + j - 1;
-            __m128i        delta128, delta4;
+            __m128i        delta128, delta4 = _mm_setzero_si128();
             __m256i        delta;
             __m256i        deltas[2 * WIENER_WIN_CHROMA - 1] = {_mm256_setzero_si256()};
             __m256i        dd[WIENER_WIN_CHROMA], ds[WIENER_WIN_CHROMA];

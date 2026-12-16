@@ -410,12 +410,13 @@ static int zoom_grid_error(const EbPictureBufferDesc *src, const EbPictureBuffer
 }
 
 static ZoomModel search_zoom_grid(const EbPictureBufferDesc *src, const EbPictureBufferDesc *ref, bool vary_scale) {
-    ZoomModel best = {0, 0, 0};
-    int       cost = zoom_grid_error(src, ref, best, 16, 16);
+    const int scale_range = vary_scale ? 1 : 0;
+    ZoomModel best        = {0, 0, 0};
+    int       cost        = zoom_grid_error(src, ref, best, 16, 16);
     for (int step = 1024; step >= 2; step /= 2) {
         const ZoomModel origin = best;
         const int       ds     = MAX(1, step * 1024 / MAX(src->width, src->height));
-        for (int z = -vary_scale; z <= vary_scale; ++z) {
+        for (int z = -scale_range; z <= scale_range; ++z) {
             for (int y = -1; y <= 1; ++y) {
                 for (int x = -1; x <= 1; ++x) {
                     if (!x && !y && !z)

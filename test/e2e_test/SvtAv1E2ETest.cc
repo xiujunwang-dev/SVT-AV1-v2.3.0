@@ -160,7 +160,7 @@ static const std::vector<EncTestSetting> default_enc_settings = {
     // test enable_adaptive_quantization, default is 0
     {"AdapQTest1", {{"AdaptiveQuantization", "1"}}, default_test_vectors},
 
-    // test enable_tf, default is 1;
+    // test enable_tf, default is TF_DEFAULT;
     {"AltrefTest1", {{"EnableTF", "0"}}, default_test_vectors},
 
     // test tile settings

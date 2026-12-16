@@ -281,6 +281,9 @@ void *svt_aom_motion_estimation_kernel(void *input_ptr) {
                                     } else {
                                         // Initilize global motion to be OFF when GM is OFF
                                         memset(pcs->is_global_motion, FALSE, MAX_NUM_OF_REF_PIC_LIST * REF_LIST_MAX_DEPTH);
+                                        if (pcs->scs->static_config.enable_tf == TF_CENTERED_ZOOM &&
+                                            !pcs->gm_ctrls.enabled && in_results_ptr->task_type == TASK_PAME)
+                                            svt_aom_estimate_centered_zoom(pcs, input_pic);
                                     }
                                 }
 

@@ -1035,7 +1035,7 @@ ConfigEntry config_entry_specific[] = {
     // --- start: ALTREF_FILTERING_SUPPORT
     {SINGLE_INPUT,
      ENABLE_TF_TOKEN,
-     "Enable ALT-REF (temporally filtered) frames, default is 1 [0-1]",
+     "Temporal filtering, default is 1 [0: off, 1: on, 2: on with centered zoom motion estimation]",
      set_cfg_generic_token},
 
     {SINGLE_INPUT,

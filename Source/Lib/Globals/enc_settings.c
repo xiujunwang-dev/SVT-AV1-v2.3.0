@@ -651,6 +651,10 @@ EbErrorType svt_av1_verify_settings(SequenceControlSet *scs) {
         return_error = EB_ErrorBadParameter;
     }
 
+    if (config->enable_tf > TF_CENTERED_ZOOM) {
+        SVT_ERROR("Instance %u: --enable-tf must be in the range [0-2]\n", channel_number + 1);
+        return_error = EB_ErrorBadParameter;
+    }
     if (config->pass > 0 && scs->static_config.enable_overlays) {
         SVT_ERROR(
             "Instance %u: The overlay frames feature is currently not supported with multi-pass "
@@ -964,7 +968,7 @@ EbErrorType svt_av1_set_default_params(EbSvtAv1EncConfiguration *config_ptr) {
     config_ptr->recon_enabled = 0;
 
     // Alt-Ref default values
-    config_ptr->enable_tf       = TRUE;
+    config_ptr->enable_tf       = TF_DEFAULT;
     config_ptr->enable_overlays = FALSE;
     config_ptr->tune            = 1;
     // Super-resolution default values
@@ -1959,6 +1963,7 @@ EB_API EbErrorType svt_av1_enc_parse_parameter(EbSvtAv1EncConfiguration *config_
         {"pred-struct", &config_struct->pred_structure},
         {"enable-tpl-la", &config_struct->enable_tpl_la},
         {"aq-mode", &config_struct->enable_adaptive_quantization},
+        {"enable-tf", &config_struct->enable_tf},
         {"superres-mode", &config_struct->superres_mode},
         {"superres-qthres", &config_struct->superres_qthres},
         {"superres-kf-qthres", &config_struct->superres_kf_qthres},
@@ -2072,7 +2077,6 @@ EB_API EbErrorType svt_av1_enc_parse_parameter(EbSvtAv1EncConfiguration *config_
         {"use-q-file", &config_struct->use_qp_file},
         {"enable-dlf", &config_struct->enable_dlf_flag},
         {"rmv", &config_struct->restricted_motion_vector},
-        {"enable-tf", &config_struct->enable_tf},
         {"enable-overlays", &config_struct->enable_overlays},
         {"enable-force-key-frames", &config_struct->force_key_frames},
         {"enable-qm", &config_struct->enable_qm},

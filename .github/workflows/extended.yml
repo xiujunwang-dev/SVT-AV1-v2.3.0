@@ -14,6 +14,7 @@ on:
       - 'Config/**'
       - '*.patch'
       - 'third_party/**'
+      - '!third_party/cpuinfo/**'
       - 'test/e2e_test/test_vector_list.txt'
       - 'test/vectors/smoking_test.cfg'
       - 'test/vectors/video_src.cfg'

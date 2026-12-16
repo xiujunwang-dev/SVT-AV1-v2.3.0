@@ -53,6 +53,11 @@ add_definitions(-D_SILENCE_TR1_NAMESPACE_DEPRECATION_WARNING=1)
 
 enable_testing()
 
+if(COMPILE_C_ONLY)
+  set(HAVE_X86_PLATFORM OFF)
+  set(HAVE_ARM_PLATFORM OFF)
+endif()
+
 if(UNIX AND HAVE_X86_PLATFORM)
   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -mavx2")
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -mavx2")
@@ -178,6 +183,10 @@ if(HAVE_ARM_PLATFORM)
   if(ENABLE_SVE2)
     list(APPEND arm_arch_lib_list $<TARGET_OBJECTS:ASM_SVE2>)
   endif()
+endif()
+
+if(COMPILE_C_ONLY)
+  unset(multi_arch_files)
 endif()
 
 set(all_files ${arch_neutral_files} ${multi_arch_files} ${x86_arch_files}

@@ -2487,10 +2487,10 @@ static void vbr_rate_correction(PictureControlSet *pcs, int *this_frame_target) 
     RATE_CONTROL       *rc                  = &enc_ctx->rc;
     TWO_PASS *const     twopass             = &scs->twopass;
     int64_t             vbr_bits_off_target = rc->vbr_bits_off_target;
-    const int           stats_count         = twopass->stats_buf_ctx->total_stats != NULL
-                          ? (int)twopass->stats_buf_ctx->total_stats->count
-                          : 0;
-    const int           frame_window        = AOMMIN(16, (int)(stats_count - (int)pcs->picture_number));
+    svt_block_on_mutex(twopass->stats_buf_ctx->stats_in_write_mutex);
+    const int stats_count = twopass->stats_buf_ctx->total_stats ? (int)twopass->stats_buf_ctx->total_stats->count : 0;
+    svt_release_mutex(twopass->stats_buf_ctx->stats_in_write_mutex);
+    const int frame_window = AOMMIN(16, stats_count - (int)pcs->picture_number);
     assert(VBR_PCT_ADJUSTMENT_LIMIT <= 100);
     if (frame_window > 0) {
         const int max_delta = (int)AOMMIN(abs((int)(vbr_bits_off_target / frame_window)),

@@ -3465,6 +3465,10 @@ void *svt_aom_rate_control_kernel(void *input_ptr) {
                 svt_variance_adjust_qp(pcs);
             }
 
+            // TPL lambda scaling needs the current frame's ME qindex map.
+            if (scs->stats_based_sb_lambda_modulation)
+                generate_b64_me_qindex_map(pcs);
+
             // QPM with tpl_la
             if (scs->static_config.enable_adaptive_quantization == 2 && pcs->ppcs->tpl_ctrls.enable &&
                 pcs->ppcs->r0 != 0) {
@@ -3482,9 +3486,6 @@ void *svt_aom_rate_control_kernel(void *input_ptr) {
                 svt_aom_update_rc_counts(pcs->ppcs);
             }
 
-            // Derive a QP per 64x64 using ME distortions (to be used for lambda modulation only; not at Q/Q-1)
-            if (scs->stats_based_sb_lambda_modulation)
-                generate_b64_me_qindex_map(pcs);
             // Get Empty Rate Control Results Buffer
             svt_get_empty_object(context_ptr->rate_control_output_results_fifo_ptr, &rc_results_wrapper);
             rc_results                  = (RateControlResults *)rc_results_wrapper->object_ptr;

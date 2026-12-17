@@ -396,9 +396,7 @@ static EbErrorType set_cfg_fgs_table_path(EbConfig *cfg, const char *token, cons
         return ret;
     fclose(file);
 
-    cfg->fgs_table_path = strdup(value);
-
-    return EB_ErrorNone;
+    return str_to_str(value, &cfg->fgs_table_path, token);
 }
 
 static EbErrorType set_two_pass_stats(EbConfig *cfg, const char *token, const char *value) {
@@ -437,7 +435,7 @@ static EbErrorType set_cfg_force_key_frames(EbConfig *cfg, const char *token, co
     const char *p = value;
     while (p) {
         const size_t len       = strcspn(p, ",");
-        char        *specifier = (char *)calloc(sizeof(*specifier), len + 1);
+        char        *specifier = (char *)calloc(len + 1, sizeof(*specifier));
         if (!specifier)
             goto err;
         memcpy(specifier, p, len);
@@ -456,7 +454,7 @@ static EbErrorType set_cfg_force_key_frames(EbConfig *cfg, const char *token, co
     if (!fkf.count)
         goto err;
 
-    fkf.frames = (uint64_t *)calloc(sizeof(*fkf.frames), fkf.count);
+    fkf.frames = (uint64_t *)calloc(fkf.count, sizeof(*fkf.frames));
     if (!fkf.frames)
         goto err;
     for (size_t i = 0; i < cfg->forced_keyframes.count; ++i) free(cfg->forced_keyframes.specifiers[i]);

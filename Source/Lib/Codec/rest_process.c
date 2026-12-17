@@ -488,7 +488,7 @@ static void copy_statistics_to_ref_obj_ect(PictureControlSet *pcs, SequenceContr
         obj->sb_intra[sb_index]           = pcs->sb_intra[sb_index];
         obj->sb_skip[sb_index]            = pcs->sb_skip[sb_index];
         obj->sb_64x64_mvp[sb_index]       = pcs->sb_64x64_mvp[sb_index];
-        obj->sb_me_64x64_dist[sb_index]   = pcs->ppcs->me_64x64_distortion[sb_index];
+        obj->sb_me_64x64_dist[sb_index]   = pcs->slice_type == I_SLICE ? 0 : pcs->ppcs->me_64x64_distortion[sb_index];
         obj->sb_me_8x8_cost_var[sb_index] = pcs->ppcs->me_8x8_cost_variance[sb_index];
     }
     obj->tmp_layer_idx   = (uint8_t)pcs->temporal_layer_index;

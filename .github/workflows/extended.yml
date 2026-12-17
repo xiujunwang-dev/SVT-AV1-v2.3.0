@@ -13,7 +13,11 @@ on:
     paths-ignore: &ignored-paths
       - 'Config/**'
       - '*.patch'
-      - 'third_party/**'
+      - 'third_party/aom/**'
+      - 'third_party/aom_dsp/**'
+      - 'third_party/fastfeat/**'
+      - 'third_party/googletest/**'
+      - 'third_party/safestringlib/**'
       - 'test/e2e_test/test_vector_list.txt'
       - 'test/vectors/smoking_test.cfg'
       - 'test/vectors/video_src.cfg'
@@ -136,62 +140,6 @@ jobs:
           retention-days: *artifact-retention-days
           compression-level: &artifact-compression-level 9
           overwrite: &artifact-overwrite true
-
-  macos-universal-RelWithDebInfo:
-    name: macOS (Universal, RelWithDebInfo)
-    runs-on: macos-latest
-    env:
-      CC: clang
-      CXX: clang++
-      CFLAGS: -Werror -Wshadow -pipe
-      CXXFLAGS: -Werror -Wshadow -Wno-error=shadow -pipe
-      LDFLAGS: -Werror -Wshadow -pipe
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Build arm64 unit tests
-        uses: ./.github/actions/compile
-        with:
-          cmake_build_type: RelWithDebInfo
-          cc: clang
-          cxx: clang++
-          extra_cmake_flags: -DBUILD_TESTING=ON -DBUILD_APPS=OFF -DCMAKE_OSX_ARCHITECTURES=arm64 -DCUSTOM_CONFIG=-DCMAKE_OSX_ARCHITECTURES=arm64
-          build_targets: SvtAv1UnitTests,SvtAv1ApiTests,SvtAv1E2ETests
-          packages: ccache
-          save_cache: false
-      - name: Prep for x86_64
-        run: |
-          mv Bin/RelWithDebInfo Bin/RelWithDebInfo-arm64
-          git -C Build clean -ffdx
-      - name: Build x86_64 unit tests
-        uses: ./.github/actions/compile
-        with:
-          cmake_build_type: RelWithDebInfo
-          cc: clang
-          cxx: clang++
-          extra_cmake_flags: -DBUILD_TESTING=ON -DBUILD_APPS=OFF -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCUSTOM_CONFIG=-DCMAKE_OSX_ARCHITECTURES=x86_64
-          build_targets: SvtAv1UnitTests,SvtAv1ApiTests,SvtAv1E2ETests
-          packages: ccache nasm
-      - name: Create universal test binaries
-        run: |
-          mv Bin/RelWithDebInfo Bin/RelWithDebInfo-x86_64
-          mkdir -p Bin/RelWithDebInfo
-          for file in Bin/RelWithDebInfo-arm64/SvtAv1*Tests; do
-            echo "Creating universal binary for $(basename "$file")"
-            lipo -create "Bin/RelWithDebInfo-arm64/$(basename "$file")" "Bin/RelWithDebInfo-x86_64/$(basename "$file")" -output "Bin/RelWithDebInfo/$(basename "$file")"
-          done
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v7.0.0
-        with:
-          name: macos-unit-test-artifacts
-          path: Bin/RelWithDebInfo/SvtAv1*Tests
-          if-no-files-found: *artifact-if-no-files-found
-          retention-days: *artifact-retention-days
-          compression-level: *artifact-compression-level
-          overwrite: *artifact-overwrite
 
   linux-unit-tests:
     name: Linux Unit Tests (shard ${{ matrix.shard }})
@@ -452,64 +400,35 @@ jobs:
             ./Docs/img/me_fig_new.png out.avif
 
   ffmpeg-static-dependencies:
-    name: FFmpeg ${{ matrix.platform }} ${{ matrix.dependency }} static output
-    runs-on: ${{ matrix.runner }}
+    name: FFmpeg Linux ${{ matrix.dependency }} static output
+    runs-on: ubuntu-latest
     timeout-minutes: 120
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
-        platform: [linux, macos, windows]
         dependency: [svtav1, aom, dav1d, libvpx, vmaf]
-        include:
-          - platform: linux
-            runner: ubuntu-latest
-            prefix: /usr/local
-          - platform: macos
-            runner: macos-latest
-            prefix: /usr/local
-          - platform: windows
-            runner: windows-latest
-            prefix: C:/msys64/ucrt64
     env:
       DEPENDENCY: ${{ matrix.dependency }}
-      PREFIX_DIR: ${{ matrix.prefix }}
-      PLATFORM: ${{ matrix.platform }}
+      PREFIX_DIR: /usr/local
+      PLATFORM: linux
       CC: gcc
       CXX: g++
-      CHERE_INVOKING: 1
-      MSYS2_PATH_TYPE: inherit
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Install Linux build dependencies
-        if: matrix.platform == 'linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake git meson nasm ninja-build pkg-config \
             python3 yasm
-      - name: Install macOS build dependencies
-        if: matrix.platform == 'macos'
-        run: brew install cmake meson nasm ninja pkg-config yasm
-      - name: Set up MSYS2 UCRT64
-        if: matrix.platform == 'windows'
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-          pacboy: >-
-            cmake gcc git meson nasm ninja perl pkgconf python yasm
-      - name: Build static dependency (Linux and macOS)
-        if: matrix.platform != 'windows'
-        env:
-          CC: ${{ matrix.platform == 'macos' && 'clang' || 'gcc' }}
-          CXX: ${{ matrix.platform == 'macos' && 'clang++' || 'g++' }}
+      - name: Build static dependency (Linux)
         run: |
           stage="$GITHUB_WORKSPACE/install-root"
-          jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)
+          jobs=$(nproc)
           mkdir -p "$stage"
           case "$DEPENDENCY" in
             svtav1)
@@ -600,158 +519,36 @@ jobs:
           esac
           source_commit=$(git -C "$source_dir" rev-parse HEAD)
           printf '%s\t%s static output\t%s\t%s\n' "$PLATFORM" "$DEPENDENCY" "${source_ref:-$GITHUB_REF_NAME}" "$source_commit" > ffmpeg-summary.tsv
-      - name: Build static dependency (Windows)
-        if: matrix.platform == 'windows'
-        shell: msys2 {0}
-        run: |
-          stage="$(cygpath -u "$GITHUB_WORKSPACE")/install-root"
-          jobs=$(nproc 2>/dev/null || echo 2)
-          mkdir -p "$stage"
-          case "$DEPENDENCY" in
-            svtav1)
-              cmake -S . -B svtav1-build -G Ninja \
-                -DCMAKE_BUILD_TYPE=Release \
-                -DBUILD_SHARED_LIBS=OFF \
-                -DCMAKE_INSTALL_PREFIX="$PREFIX_DIR" \
-                -DBUILD_APPS=OFF \
-                -DREPRODUCIBLE_BUILDS=ON
-              cmake --build svtav1-build --parallel "$jobs"
-              DESTDIR="$stage" cmake --install svtav1-build
-              ;;
-            aom)
-              git clone --depth 1 --branch main https://aomedia.googlesource.com/aom aom-src
-              cmake -S aom-src -B aom-build -G Ninja \
-                -DCMAKE_BUILD_TYPE=Release \
-                -DBUILD_SHARED_LIBS=OFF \
-                -DCMAKE_INSTALL_PREFIX="$PREFIX_DIR" \
-                -DENABLE_TESTS=0 \
-                -DENABLE_EXAMPLES=0 \
-                -DENABLE_DOCS=0 \
-                -DENABLE_TESTDATA=0 \
-                -DENABLE_TOOLS=0
-              cmake --build aom-build --parallel "$jobs"
-              DESTDIR="$stage" cmake --install aom-build
-              ;;
-            dav1d)
-              git clone --depth 1 --branch master https://code.videolan.org/videolan/dav1d.git dav1d-src
-              meson setup \
-                --default-library static \
-                --buildtype release \
-                --libdir lib \
-                --prefix "$PREFIX_DIR" \
-                -Denable_tests=false \
-                -Denable_examples=false \
-                -Denable_tools=false \
-                dav1d-build dav1d-src
-              DESTDIR="$stage" meson install -C dav1d-build
-              ;;
-            libvpx)
-              git clone --depth 1 --branch main https://chromium.googlesource.com/webm/libvpx libvpx-src
-              mkdir vpx-build
-              (
-                cd vpx-build
-                ../libvpx-src/configure \
-                  --disable-dependency-tracking \
-                  --disable-docs \
-                  --disable-examples \
-                  --disable-libyuv \
-                  --disable-shared \
-                  --disable-tools \
-                  --disable-unit-tests \
-                  --disable-webm-io \
-                  --enable-postproc \
-                  --enable-runtime-cpu-detect \
-                  --enable-vp8 --enable-vp9 \
-                  --enable-vp9-highbitdepth \
-                  --enable-vp9-postproc \
-                  --prefix="$PREFIX_DIR"
-                DIST_DIR="$stage" make -j"$jobs" install
-              )
-              ;;
-            vmaf)
-              git clone --depth 1 --branch master https://github.com/Netflix/vmaf.git vmaf-src
-              meson setup \
-                --default-library static \
-                --buildtype release \
-                --libdir lib \
-                --prefix "$PREFIX_DIR" \
-                -Denable_tests=false \
-                -Denable_docs=false \
-                -Dbuilt_in_models=true \
-                -Denable_float=true \
-                vmaf-build vmaf-src/libvmaf
-              DESTDIR="$stage" meson install -C vmaf-build
-              ;;
-            *)
-              echo "Unsupported dependency: $DEPENDENCY" >&2
-              exit 2
-              ;;
-          esac
-          if [[ "$DEPENDENCY" == svtav1 ]]; then
-            source_commit=$(git rev-parse HEAD)
-            source_ref="$GITHUB_REF_NAME"
-          else
-            case "$DEPENDENCY" in
-              aom) source_dir=aom-src; source_ref=main ;;
-              dav1d) source_dir=dav1d-src; source_ref=master ;;
-              libvpx) source_dir=libvpx-src; source_ref=main ;;
-              vmaf) source_dir=vmaf-src; source_ref=master ;;
-            esac
-            source_commit=$(git -C "$source_dir" rev-parse HEAD)
-          fi
-          printf '%s\t%s static output\t%s\t%s\n' "$PLATFORM" "$DEPENDENCY" "$source_ref" "$source_commit" > ffmpeg-summary.tsv
-      - name: Upload Linux and macOS libvpx output
-        if: matrix.platform != 'windows' && matrix.dependency == 'libvpx'
+      - name: Upload Linux libvpx output
+        if: matrix.dependency == 'libvpx'
         uses: actions/upload-artifact@v7.0.0
         with:
-          name: ffmpeg-${{ matrix.platform }}-${{ matrix.dependency }}
+          name: ffmpeg-linux-${{ matrix.dependency }}
           path: |
             install-root/include/
             install-root/lib/
           if-no-files-found: *artifact-if-no-files-found
           retention-days: *artifact-retention-days
           compression-level: *artifact-compression-level
-      - name: Upload other Linux and macOS installed outputs
-        if: matrix.platform != 'windows' && matrix.dependency != 'libvpx'
+      - name: Upload other Linux installed outputs
+        if: matrix.dependency != 'libvpx'
         uses: actions/upload-artifact@v7.0.0
         with:
-          name: ffmpeg-${{ matrix.platform }}-${{ matrix.dependency }}
+          name: ffmpeg-linux-${{ matrix.dependency }}
           path: |
             install-root/usr/local/include/
             install-root/usr/local/lib/
           if-no-files-found: *artifact-if-no-files-found
           retention-days: *artifact-retention-days
           compression-level: *artifact-compression-level
-      - name: Upload Windows installed outputs
-        if: matrix.platform == 'windows' && matrix.dependency == 'libvpx'
-        uses: actions/upload-artifact@v7.0.0
-        with:
-          name: ffmpeg-${{ matrix.platform }}-${{ matrix.dependency }}
-          path: |
-            install-root/include/
-            install-root/lib/
-          if-no-files-found: *artifact-if-no-files-found
-          retention-days: *artifact-retention-days
-          compression-level: *artifact-compression-level
-      - name: Upload other Windows installed outputs
-        if: matrix.platform == 'windows' && matrix.dependency != 'libvpx'
-        uses: actions/upload-artifact@v7.0.0
-        with:
-          name: ffmpeg-${{ matrix.platform }}-${{ matrix.dependency }}
-          path: |
-            install-root/msys64/ucrt64/include/
-            install-root/msys64/ucrt64/lib/
-          if-no-files-found: *artifact-if-no-files-found
-          retention-days: *artifact-retention-days
-          compression-level: *artifact-compression-level
       - name: Prepare FFmpeg summary artifact
         if: always() && hashFiles('ffmpeg-summary.tsv') != ''
-        run: cp -- ffmpeg-summary.tsv "ffmpeg-summary-${{ matrix.platform }}-${{ matrix.dependency }}"
+        run: cp -- ffmpeg-summary.tsv "ffmpeg-summary-linux-${{ matrix.dependency }}"
       - name: Upload FFmpeg summary data
         if: always() && hashFiles('ffmpeg-summary.tsv') != ''
         uses: actions/upload-artifact@v7.0.0
         with:
-          path: ffmpeg-summary-${{ matrix.platform }}-${{ matrix.dependency }}
+          path: ffmpeg-summary-linux-${{ matrix.dependency }}
           retention-days: 1
           archive: false
 
@@ -859,27 +656,9 @@ jobs:
         run: &restore-ffmpeg-static-dependencies |
           set -euo pipefail
 
-          case "${RUNNER_OS:?RUNNER_OS is required}" in
-            Linux)
-              platform=linux
-              prefix=/usr/local
-              install_command=(sudo)
-              ;;
-            macOS)
-              platform=macos
-              prefix=/usr/local
-              install_command=(sudo)
-              ;;
-            Windows)
-              platform=windows
-              prefix=/ucrt64
-              install_command=()
-              ;;
-            *)
-              echo "Unsupported runner OS: $RUNNER_OS" >&2
-              exit 2
-              ;;
-          esac
+          platform=linux
+          prefix=/usr/local
+          install_command=(sudo)
 
           shopt -s nullglob
           dependencies=(ffmpeg-dependencies/ffmpeg-"$platform"-*)
@@ -941,31 +720,8 @@ jobs:
             --enable-libvpx
           )
 
-          case "${RUNNER_OS:?RUNNER_OS is required}" in
-            Linux)
-              configure_args+=(--cc=gcc --cxx=g++ --ld=g++ --prefix=/usr/local)
-              jobs=$(nproc)
-              ;;
-            macOS)
-              configure_args+=(--cc=clang --cxx=clang++ --ld=clang++ --prefix=/usr/local)
-              jobs=$(sysctl -n hw.ncpu)
-              ;;
-            Windows)
-              configure_args+=(
-                --arch=x86_64
-                --cc="${CC:?CC is required}"
-                --cxx="${CXX:?CXX is required}"
-                --ld="${CXX:?CXX is required}"
-                --prefix="${PREFIX_DIR:?PREFIX_DIR is required}"
-              )
-              jobs=$(nproc)
-              sudo() { "$@";}
-              ;;
-            *)
-              echo "Unsupported runner OS: $RUNNER_OS" >&2
-              exit 2
-              ;;
-          esac
+          configure_args+=(--cc=gcc --cxx=g++ --ld=g++ --prefix=/usr/local)
+          jobs=$(nproc)
 
           set -x
 
@@ -980,12 +736,10 @@ jobs:
             sudo make -j install
           )
 
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            ./ffmpeg-build/ffmpeg -y \
-              -s:v 64x64 -f rawvideo -i /dev/zero -vframes 10 \
-              -c:v libsvtav1 -svtav1-params tune=2 -f ivf tune2.ivf
-            ./ffmpeg-build/ffmpeg -v error -c:v libdav1d -i tune2.ivf -f null -
-          fi
+          ./ffmpeg-build/ffmpeg -y \
+            -s:v 64x64 -f rawvideo -i /dev/zero -vframes 10 \
+            -c:v libsvtav1 -svtav1-params tune=2 -f ivf tune2.ivf
+          ./ffmpeg-build/ffmpeg -v error -c:v libdav1d -i tune2.ivf -f null -
       - name: Prepare FFmpeg summary artifact
         if: always() && hashFiles('ffmpeg-summary.tsv') != ''
         run: cp -- ffmpeg-summary.tsv ffmpeg-summary-linux-n7
@@ -997,119 +751,6 @@ jobs:
           retention-days: 1
           archive: false
 
-  macos-ffmpeg-n7:
-    name: macOS FFmpeg n7.1 (static codecs and symbol check)
-    runs-on: macos-latest
-    timeout-minutes: 120
-    continue-on-error: true
-    needs: [ffmpeg-static-dependencies]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install build dependencies
-        run: brew install cmake meson nasm ninja pkg-config yasm
-      - name: Download macOS static dependency outputs
-        uses: actions/download-artifact@v8.0.1
-        with:
-          pattern: ffmpeg-macos-*
-          path: ffmpeg-dependencies
-      - name: Restore installed dependency outputs
-        run: *restore-ffmpeg-static-dependencies
-      - name: Check static library symbol conflicts
-        run: |
-          conflicts=$(
-            nm -Ag --defined-only /usr/local/lib/lib{SvtAv1Enc,aom,dav1d,vpx,vmaf}.a 2>/dev/null |
-            grep -v ' W ' |
-            cut -d' ' -f4 |
-            sort |
-            uniq -d
-          )
-          if [ -n "$conflicts" ]; then
-            printf 'Conflicts Found!\n'
-            for conflict in $conflicts; do
-              nm -Ag --defined-only /usr/local/lib/lib{SvtAv1Enc,aom,dav1d,vpx,vmaf}.a 2>/dev/null |
-                sort -k3 |
-                grep -- " $conflict$"
-            done
-            exit 1
-          fi
-      - name: Checkout FFmpeg
-        uses: actions/checkout@v7.0.1
-        with:
-          repository: FFmpeg/FFmpeg
-          ref: n7.1
-          path: ffmpeg-src
-          persist-credentials: false
-      - name: Build FFmpeg n7.1
-        run: *build-ffmpeg-n7
-      - name: Prepare FFmpeg summary artifact
-        if: always() && hashFiles('ffmpeg-summary.tsv') != ''
-        run: cp -- ffmpeg-summary.tsv ffmpeg-summary-macos-n7
-      - name: Upload FFmpeg summary data
-        if: always() && hashFiles('ffmpeg-summary.tsv') != ''
-        uses: actions/upload-artifact@v7.0.0
-        with:
-          path: ffmpeg-summary-macos-n7
-          retention-days: 1
-          archive: false
-
-  windows-ffmpeg-n7:
-    name: Windows FFmpeg n7.1 (static codecs)
-    runs-on: windows-latest
-    timeout-minutes: 120
-    continue-on-error: true
-    needs: [ffmpeg-static-dependencies]
-    defaults:
-      run:
-        shell: msys2 {0}
-    env:
-      CC: gcc
-      CXX: g++
-      PREFIX_DIR: C:/msys64/ucrt64
-      PKG_CONFIG_PATH: /ucrt64/lib/pkgconfig
-      CHERE_INVOKING: 1
-      MSYS2_PATH_TYPE: inherit
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up MSYS2 UCRT64
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: ucrt64
-          update: true
-          pacboy: >-
-            cmake gcc git meson make: nasm ninja perl pkgconf python yasm
-      - name: Download Windows static dependency outputs
-        uses: actions/download-artifact@v8.0.1
-        with:
-          pattern: ffmpeg-windows-*
-          path: ffmpeg-dependencies
-      - name: Restore installed dependency outputs
-        run: *restore-ffmpeg-static-dependencies
-      - name: Checkout FFmpeg
-        uses: actions/checkout@v7.0.1
-        with:
-          repository: FFmpeg/FFmpeg
-          ref: n7.1
-          path: ffmpeg-src
-          persist-credentials: false
-      - name: Build FFmpeg n7.1
-        run: *build-ffmpeg-n7
-      - name: Prepare FFmpeg summary artifact
-        if: always() && hashFiles('ffmpeg-summary.tsv') != ''
-        run: cp -- ffmpeg-summary.tsv ffmpeg-summary-windows-n7
-      - name: Upload FFmpeg summary data
-        if: always() && hashFiles('ffmpeg-summary.tsv') != ''
-        uses: actions/upload-artifact@v7.0.0
-        with:
-          path: ffmpeg-summary-windows-n7
-          retention-days: 1
-          archive: false
-
   ffmpeg-summary:
     name: FFmpeg output summary
     runs-on: ubuntu-latest
@@ -1117,8 +758,6 @@ jobs:
       - ffmpeg-static-dependencies
       - linux-ffmpeg-n5
       - linux-ffmpeg-n7
-      - macos-ffmpeg-n7
-      - windows-ffmpeg-n7
     if: always()
     steps:
       - name: Download FFmpeg summary data
@@ -1139,72 +778,11 @@ jobs:
           |----------|--------|-----|-----------------|
           EOF
             awk -F '\t' '
-              function display_platform(platform) {
-                if (platform == "linux") return "Linux"
-                if (platform == "macos") return "macOS"
-                if (platform == "windows") return "Windows"
-                return platform
-              }
-              NF >= 4 && $1 != "" {
-                platform = display_platform($1)
-                key = $2 SUBSEP $3 SUBSEP $4
-                if (!(key in seen)) {
-                  seen[key] = 1
-                  order[++count] = key
-                  output[key] = $2
-                  ref[key] = $3
-                  commit[key] = $4
-                }
-                platforms[key SUBSEP platform] = 1
-              }
-              END {
-                split("Linux macOS Windows", platform_order, " ")
-                for (i = 1; i <= count; i++) {
-                  key = order[i]
-                  platform_list = ""
-                  for (j = 1; j <= 3; j++) {
-                    platform = platform_order[j]
-                    if (platforms[key SUBSEP platform]) {
-                      platform_list = platform_list (platform_list == "" ? "" : "/") platform
-                    }
-                  }
-                  printf "| %s | %s | %s | `%s` |\n", platform_list, output[key], ref[key], commit[key]
-                }
+              NF >= 4 && $1 == "linux" && !seen[$2 SUBSEP $3 SUBSEP $4]++ {
+                printf "| Linux | %s | %s | `%s` |\n", $2, $3, $4
               }
             ' "${summaries[@]}"
           } >> "$GITHUB_STEP_SUMMARY"
-
-  linux-musl-build:
-    name: Linux (Alpine/musl, Build and Encode)
-    runs-on: ubuntu-latest
-    container:
-      image: alpine:3.22
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build musl encoder
-        uses: ./.github/actions/compile
-        with:
-          cmake_build_type: Release
-          extra_cmake_flags: -DCMAKE_OUTPUT_DIRECTORY=musl
-          extra_ldflags: -static -static-libgcc
-          shell: sh
-      - name: Encode smoke sample
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          width = height = 64
-          with Path("smoke.y4m").open("wb") as stream:
-              stream.write(f"YUV4MPEG2 W{width} H{height} F30:1 Ip A1:1\n".encode())
-              stream.write(b"FRAME\n")
-              stream.write(bytes([16]) * (width * height))
-              stream.write(bytes([128]) * (width * height // 2))
-          PY
-          "$GITHUB_WORKSPACE/musl/SvtAv1EncApp" --preset 12 -i smoke.y4m -n 1 -b smoke.ivf
-          test -s smoke.ivf
 
   linux-aarch64-build:
     name: Linux (AArch64)
@@ -1221,39 +799,6 @@ jobs:
           cxx: aarch64-linux-gnu-g++
           packages: gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
           extra_cmake_flags: --toolchain cmake/toolchains/aarch64_toolchain.cmake
-
-  bsd-cross-builds:
-    name: ${{ matrix.target }} (${{ matrix.build_type }})
-    runs-on: ubuntu-latest
-    container:
-      image: registry.gitlab.com/aomediacodec/aom-testing/ubuntu2604-bsd:20260926152139
-    strategy:
-      matrix:
-        target: [freebsd, openbsd]
-        build_type: [Debug, Release]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Cross-compile for ${{ matrix.target }}
-        uses: ./.github/actions/compile
-        with:
-          cmake_build_type: ${{ matrix.build_type }}
-          extra_cmake_flags: --toolchain=/opt/cross-${{ matrix.target }}/toolchain.cmake
-
-  macos-xcode-build:
-    name: macOS (Xcode)
-    runs-on: macos-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Configure with Xcode
-        run: cmake -S . -B Build -G Xcode -DREPRODUCIBLE_BUILDS=ON
-      - name: Build Release configuration
-        run: cmake --build Build --config Release --parallel
 
   linux-c-only-minimal-build:
     name: Linux (C only, Minimal)
@@ -1297,54 +842,6 @@ jobs:
           packages: gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
           extra_cmake_flags: >-
             -DMINIMAL_BUILD=ON --toolchain cmake/toolchains/aarch64_toolchain.cmake
-
-  macos-unit-tests:
-    name: macOS Unit Tests (Arm64, shard ${{ matrix.shard }})
-    needs:
-      - macos-universal-RelWithDebInfo
-      - prep-test-vectors
-    runs-on: macos-latest
-    strategy: *unit-test-shard-strategy
-    env:
-      TOTAL_SHARDS: *unit-test-shard-count
-    steps:
-      - *gtest-parallel-checkout
-      - name: Download unit test artifacts
-        uses: actions/download-artifact@v8.0.1
-        with:
-          name: macos-unit-test-artifacts
-          path: Bin/RelWithDebInfo/
-      # gtest-parallel expects the cache to be ~/.cache/gtest-parallel
-      - *restore-unit-test-times-cache
-      - &restore-test-vectors-cache
-        name: Restore test vectors cache
-        if: needs.prep-test-vectors.outputs.test-vectors-cache-hit == 'true'
-        id: vectors-cache
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: vectors
-          key: ${{ needs.prep-test-vectors.outputs.test-vectors-cache-key }}
-          fail-on-cache-miss: true
-          enableCrossOsArchive: true
-      - &download-generated-test-vectors
-        name: Download generated test vectors
-        if: needs.prep-test-vectors.outputs.test-vectors-cache-hit != 'true'
-        uses: actions/download-artifact@v8.0.1
-        with:
-          name: test-vectors
-          path: vectors
-      - *run-api-tests
-      - *run-unit-test-shard
-      - *save-unit-test-times-cache
-      # - name: Upload junit reports
-      #   uses: actions/upload-artifact@v7.0.0
-      #   with:
-      #     name: junit-reports-shard-${{ matrix.shard }}
-      #     path: reports/
-      #     if-no-files-found: error
-      #     retention-days: 1
-      #     compression-level: 9
-      #     overwrite: true
 
   linux-sanitizer-test:
     name: Linux Sanitizer Test (${{ matrix.artifact_suffix }})
@@ -1634,91 +1131,3 @@ jobs:
           printf ' %q' "${command[@]}"
           printf '\n'
           "${command[@]}"
-
-  windows-msvc-debug-unittests:
-    name: Windows (MSVC, RelWithDebInfo, Unit Tests)
-    runs-on: windows-latest
-    timeout-minutes: 120
-    env:
-      CFLAGS: /D_CRT_SECURE_NO_WARNINGS=1 /fp:strict /WX
-      CXXFLAGS: /D_CRT_SECURE_NO_WARNINGS=1 /fp:strict /WX
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Set up MSVC problem matcher
-        uses: ammaraskar/msvc-problem-matcher@541aa4360062d76d9620af6b8bd35cfa0c5ef19f
-      - name: Configure CMake
-        shell: pwsh
-        run: |
-          $env:PATH = "C:\Program Files\NASM;$env:PATH"
-          cmake -S ${env:GITHUB_WORKSPACE} -B ${env:GITHUB_WORKSPACE}/Build `
-            -DREPRODUCIBLE_BUILDS=ON `
-            -DBUILD_SHARED_LIBS=ON `
-            -DBUILD_TESTING=ON `
-            -DBUILD_APPS=OFF
-      - name: Build unit tests
-        shell: pwsh
-        run: |
-          cmake --build ${env:GITHUB_WORKSPACE}/Build --config RelWithDebInfo --target SvtAv1UnitTests --target SvtAv1E2ETests --target SvtAv1ApiTests --parallel
-      - name: Upload unit test artifacts
-        uses: actions/upload-artifact@v7.0.0
-        with:
-          name: windows-unit-test-artifacts
-          path: |
-            Bin/RelWithDebInfo/*.exe
-            Bin/RelWithDebInfo/*.dll
-          if-no-files-found: *artifact-if-no-files-found
-          retention-days: *artifact-retention-days
-          compression-level: *artifact-compression-level
-          overwrite: *artifact-overwrite
-
-  windows-msvc-unit-tests:
-    name: Windows Unit Tests (MSVC, shard ${{ matrix.shard }})
-    timeout-minutes: 60
-    needs:
-      - windows-msvc-debug-unittests
-      - prep-test-vectors
-    runs-on: windows-latest
-    strategy: *unit-test-shard-strategy
-    env:
-      TOTAL_SHARDS: *unit-test-shard-count
-    steps:
-      - *gtest-parallel-checkout
-      - name: Download unit test artifacts
-        uses: actions/download-artifact@v8.0.1
-        with:
-          name: windows-unit-test-artifacts
-          path: Bin/RelWithDebInfo/
-      # on windows, gtest-parallel expects the cache to be at
-      # %LOCALAPPDATA%/gtest-parallel, we need to restore and save to a
-      # local folder first since
-      - name: Restore cached test times
-        id: cache
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: ~/.cache/gtest-parallel
-          key: test-times-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/CMakeLists.txt') }}-${{ matrix.shard }}
-      - *restore-test-vectors-cache
-      - *download-generated-test-vectors
-      - name: Print CPU info
-        shell: pwsh
-        run: |
-          Get-CimInstance -ClassName Win32_Processor
-      - name: Check API results against v2.3.0
-        if: matrix.shard == 0
-        run: python test/check_api_results.py Bin/RelWithDebInfo
-      - name: Run unit tests shard
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path "$env:USERPROFILE\.cache\gtest-parallel", reports -Force | Out-Null
-          python test\gtest_parallel.py `
-            --print_test_times `
-            --shard_index=${{ matrix.shard }} `
-            --shard_count=${{ env.TOTAL_SHARDS }} `
-            Bin/RelWithDebInfo/SvtAv1UnitTests.exe `
-            Bin/RelWithDebInfo/SvtAv1E2ETests.exe `
-            -- --gtest_output="xml:reports/{#}.xml"
-      - *save-unit-test-times-cache

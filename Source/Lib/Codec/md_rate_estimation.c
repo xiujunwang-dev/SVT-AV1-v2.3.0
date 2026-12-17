@@ -1004,6 +1004,8 @@ void svt_aom_update_part_stats(PictureControlSet *pcs, BlkStruct *blk_ptr, uint1
     }
 }
 uint8_t svt_aom_get_me_qindex(PictureControlSet *pcs, SuperBlock *sb_ptr, uint8_t is_sb128) {
+    if (!pcs->scs->stats_based_sb_lambda_modulation)
+        return pcs->ppcs->frm_hdr.quantization_params.base_q_idx;
     if (!is_sb128)
         return pcs->b64_me_qindex[sb_ptr->index];
 

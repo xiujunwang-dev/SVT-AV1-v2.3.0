@@ -9865,7 +9865,7 @@ void svt_av1_fwd_txfm2d_8x4_N2_sse4_1(int16_t *input, int32_t *output, uint32_t 
         clear_buffer_wxh_N2(outcoeff128, 1, 4);
         break;
     case IDTX:
-        load_buffer_4x4(input, in, stride, 0, 0, shift[0]);
+        load_buffer_8x4_sse4_1(input, in, stride, 0, 0, shift[0]);
         fidtx4x8_row_N2_with_round_sse4_1(in, in, bitcol, -shift[1]);
         fidtx8x4_N2_sse4_1(in, outcoeff128, bitrow);
         transpose_4x8_sse4_1(outcoeff128, in);

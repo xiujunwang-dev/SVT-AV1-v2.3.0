@@ -61,7 +61,19 @@ void printfTime(const char *fmt, ...) {
 #endif
 #endif
 
-#ifndef _WIN32
+#ifdef _WIN32
+typedef struct ThreadStart {
+    void *(*function)(void *);
+    void *context;
+} ThreadStart;
+
+static DWORD WINAPI run_thread(LPVOID data) {
+    const ThreadStart start = *(ThreadStart *)data;
+    free(data);
+    start.function(start.context);
+    return 0;
+}
+#else
 static void *dummy_func(void *arg) {
     (void)arg;
     return NULL;
@@ -122,13 +134,14 @@ EbHandle svt_create_thread(void *thread_function(void *), void *thread_context) 
 
 #ifdef _WIN32
 
-    thread_handle = (EbHandle)CreateThread(
-        NULL, // default security attributes
-        0, // default stack size
-        (LPTHREAD_START_ROUTINE)thread_function, // function to be tied to the new thread
-        thread_context, // context to be tied to the new thread
-        0, // thread active when created
-        NULL); // new thread ID
+    ThreadStart *start = malloc(sizeof(*start));
+    if (!start)
+        return NULL;
+    start->function = thread_function;
+    start->context  = thread_context;
+    thread_handle   = CreateThread(NULL, 0, run_thread, start, 0, NULL);
+    if (!thread_handle)
+        free(start);
 
 #else
     if (pthread_once(&checked_once, check_set_prio)) {

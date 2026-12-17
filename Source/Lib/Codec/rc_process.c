@@ -2481,16 +2481,10 @@ void svt_aom_update_rc_counts(PictureParentControlSet *ppcs) {
 }
 #define VBR_PCT_ADJUSTMENT_LIMIT 50
 // For VBR...adjustment to the frame target based on error from previous frames
-static void vbr_rate_correction(PictureControlSet *pcs, int *this_frame_target) {
-    SequenceControlSet *scs                 = pcs->ppcs->scs;
-    EncodeContext      *enc_ctx             = scs->enc_ctx;
-    RATE_CONTROL       *rc                  = &enc_ctx->rc;
-    TWO_PASS *const     twopass             = &scs->twopass;
-    int64_t             vbr_bits_off_target = rc->vbr_bits_off_target;
-    svt_block_on_mutex(twopass->stats_buf_ctx->stats_in_write_mutex);
-    const int stats_count = twopass->stats_buf_ctx->total_stats ? (int)twopass->stats_buf_ctx->total_stats->count : 0;
-    svt_release_mutex(twopass->stats_buf_ctx->stats_in_write_mutex);
-    const int frame_window = AOMMIN(16, stats_count - (int)pcs->picture_number);
+static void vbr_rate_correction(PictureControlSet *pcs, int *this_frame_target, int stats_count) {
+    RATE_CONTROL *rc                  = &pcs->ppcs->scs->enc_ctx->rc;
+    int64_t       vbr_bits_off_target = rc->vbr_bits_off_target;
+    const int     frame_window        = AOMMIN(16, stats_count - (int)pcs->picture_number);
     assert(VBR_PCT_ADJUSTMENT_LIMIT <= 100);
     if (frame_window > 0) {
         const int max_delta = (int)AOMMIN(abs((int)(vbr_bits_off_target / frame_window)),
@@ -2513,14 +2507,14 @@ static void vbr_rate_correction(PictureControlSet *pcs, int *this_frame_target) 
     }
 }
 
-static void av1_set_target_rate(PictureControlSet *pcs) {
+static void av1_set_target_rate(PictureControlSet *pcs, int stats_count) {
     SequenceControlSet         *scs         = pcs->ppcs->scs;
     EncodeContext              *enc_ctx     = scs->enc_ctx;
     int                         target_rate = pcs->ppcs->base_frame_target;
     const RateControlCfg *const rc_cfg      = &enc_ctx->rc_cfg;
     // Correction to rate target based on prior over or under shoot.
     if (rc_cfg->mode == AOM_VBR)
-        vbr_rate_correction(pcs, &target_rate);
+        vbr_rate_correction(pcs, &target_rate, stats_count);
     pcs->ppcs->this_frame_target = target_rate;
 }
 static double av1_get_compression_ratio(PictureParentControlSet *ppcs, size_t encoded_frame_size) {
@@ -3199,6 +3193,14 @@ void *svt_aom_rate_control_kernel(void *input_ptr) {
                              update_type == SVT_AV1_ARF_UPDATE)) {
                             process_tpl_stats_frame_kf_gfu_boost(pcs);
                         }
+                        // Snapshot before taking stat_file_mutex to avoid reversing the first-pass lock order.
+                        int stats_count = 0;
+                        if (scs->enc_ctx->rc_cfg.mode == AOM_VBR) {
+                            STATS_BUFFER_CTX *ctx = scs->twopass.stats_buf_ctx;
+                            svt_block_on_mutex(ctx->stats_in_write_mutex);
+                            stats_count = ctx->total_stats ? (int)ctx->total_stats->count : 0;
+                            svt_release_mutex(ctx->stats_in_write_mutex);
+                        }
                         svt_block_on_mutex(scs->enc_ctx->stat_file_mutex);
                         restore_param(pcs->ppcs, pcs->ppcs->rate_control_param_ptr);
 
@@ -3207,7 +3209,7 @@ void *svt_aom_rate_control_kernel(void *input_ptr) {
                         else
                             svt_aom_process_rc_stat(pcs->ppcs);
 
-                        av1_set_target_rate(pcs);
+                        av1_set_target_rate(pcs, stats_count);
                         store_param(pcs->ppcs, pcs->ppcs->rate_control_param_ptr);
                         svt_release_mutex(scs->enc_ctx->stat_file_mutex);
                     }

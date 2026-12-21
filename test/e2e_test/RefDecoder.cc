@@ -398,6 +398,7 @@ RefDecoder::RefDecoderErr RefDecoder::get_frame(VideoFrame& frame) {
     dec_frame_cnt_++;
     stream_info_.frame_bit_rate = enc_bytes_ / dec_frame_cnt_ * 8;
     stream_info_.format = frame.format;
+    stream_info_.bit_depth = img->bit_depth;
     return REF_CODEC_OK;
 }
 

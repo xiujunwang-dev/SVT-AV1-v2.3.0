@@ -19,6 +19,7 @@
  *
  ******************************************************************************/
 
+#include <algorithm>
 #include <map>
 #include <cmath>
 #include "gtest/gtest.h"
@@ -139,10 +140,10 @@ class CodingOptionTest : public SvtAv1E2ETestFramework {
     }
 
     void post_process() override {
-        if (refer_dec_) {
-            RefDecoder::StreamInfo *stream_info = refer_dec_->get_stream_info();
-            validate_enc_setting(stream_info);
-        }
+        ASSERT_NE(refer_dec_, nullptr);
+        EXPECT_EQ(video_src_->get_frame_count(),
+                  refer_dec_->decoded_frame_count());
+        validate_enc_setting(refer_dec_->get_stream_info());
     }
 
   protected:
@@ -189,10 +190,10 @@ class CodingOptionTest : public SvtAv1E2ETestFramework {
         // verify tile row and tile column
         uint32_t expect_cols =
             (uint32_t)((video_src_->get_width_with_padding() >> 2) /
-                       (1 << config->tile_columns));
+                       (1u << std::max(0, config->tile_columns)));
         uint32_t expect_rows =
             (uint32_t)((video_src_->get_height_with_padding() >> 2) /
-                       (1 << config->tile_rows));
+                       (1u << std::max(0, config->tile_rows)));
         printf("expect_cols %d, expect_rows %d\n", expect_cols, expect_rows);
         printf("tile_cols %d, tile_rows %d\n",
                stream_info->tile_cols,
@@ -207,7 +208,11 @@ class CodingOptionTest : public SvtAv1E2ETestFramework {
 };
 
 TEST_P(CodingOptionTest, CheckEncOptionsUsingBitstream) {
-    run_death_test();
+    // Run capped CRF directly so nonfatal bitstream checks reach GoogleTest.
+    if (GetParam().setting.count("MaxBitRate"))
+        run_test();
+    else
+        run_death_test();
 }
 
 INSTANTIATE_TEST_SUITE_P(SvtAv1, CodingOptionTest,

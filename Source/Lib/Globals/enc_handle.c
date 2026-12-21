@@ -4785,9 +4785,12 @@ static void copy_api_from_app(
         scs->static_config.max_bit_rate = 0;
         SVT_WARN("Maximum bit rate only supported with tpl on. max bit rate 0 is used instead.\n");
     }
-    scs->static_config.max_qp_allowed = (scs->static_config.rate_control_mode) ?
-        ((EbSvtAv1EncConfiguration*)config_struct)->max_qp_allowed :
-        63;
+    // Apply the configured QP ceiling to VBR/CBR and Capped CRF. Plain CRF/CQP
+    // keeps its existing unrestricted rate-control range.
+    scs->static_config.max_qp_allowed =
+        (scs->static_config.rate_control_mode || scs->static_config.max_bit_rate)
+        ? ((EbSvtAv1EncConfiguration*)config_struct)->max_qp_allowed
+        : 63;
 
     scs->static_config.min_qp_allowed = (scs->static_config.rate_control_mode) ?
         (((EbSvtAv1EncConfiguration*)config_struct)->min_qp_allowed > 0) ?

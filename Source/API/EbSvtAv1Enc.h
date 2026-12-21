@@ -448,8 +448,9 @@ typedef struct EbSvtAv1EncConfiguration {
     uint32_t vbv_bufsize;
 #endif
 
-    /* Maxium QP value allowed for rate control use, only applicable when rate
-     * control mode is set to 1. It has to be greater or equal to minQpAllowed.
+    /* Maximum QP value allowed for rate control use. Applies to VBR/CBR and to
+     * Capped CRF when max_bit_rate is nonzero. It has to be greater or equal to
+     * minQpAllowed.
      *
      * Default is 63. */
     uint32_t max_qp_allowed;

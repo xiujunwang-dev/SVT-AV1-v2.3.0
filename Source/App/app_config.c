@@ -823,7 +823,7 @@ ConfigEntry config_entry_rc[] = {
      set_cfg_qp_file},
     {SINGLE_INPUT,
      MAX_QP_TOKEN,
-     "Maximum (highest) quantizer, only applicable for VBR and CBR, default is 63 [1-63]",
+     "Maximum (highest) quantizer for VBR, CBR, and Capped CRF, default is 63 [1-63]",
      set_cfg_generic_token},
     {SINGLE_INPUT,
      MIN_QP_TOKEN,
@@ -882,7 +882,7 @@ ConfigEntry config_entry_rc[] = {
     {SINGLE_INPUT,
      MBR_OVER_SHOOT_PCT_TOKEN,
      "Only for Capped CRF, allowable datarate overshoot (max) target (percentage), default is 50, "
-     "but can change based on rate control [0-100]",
+     "but can change based on rate control [0-500]",
      set_cfg_generic_token},
     {SINGLE_INPUT,
      GOP_CONSTRAINT_RC_TOKEN,

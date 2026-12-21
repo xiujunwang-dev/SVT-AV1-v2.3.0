@@ -81,6 +81,10 @@ static uint32_t get_qp(const int16_t qindex) {
 }
 
 /* clang-format off */
+static const std::vector<TestVideoVector> capped_crf_test_vectors = {
+    std::make_tuple("colorbar_480p_8_420", DUMMY_SOURCE, IMG_FMT_420, 640, 480, 8, 0, 0, 100),
+};
+
 static const std::vector<EncTestSetting> default_enc_settings = {
     // test intra period length
     {"IntraPeriodTest1", {{"IntraPeriod", "3"}}, default_test_vectors},
@@ -115,6 +119,12 @@ static const std::vector<EncTestSetting> default_enc_settings = {
     {"RcQpTest6",
      {{"RateControlMode", "1"}, {"TargetBitRate", "750000"}, {"MaxQpAllowed", "50"}, {"MinQpAllowed", "20"}},
      res_480p_test_vectors},
+
+    // test maximum QP enforcement in capped CRF
+    {"CappedCrfMaxQpTest",
+     {{"RateControlMode", "0"}, {"QP", "20"}, {"MaxBitRate", "1000"},
+      {"MaxQpAllowed", "50"}, {"MbrOverShootPct", "500"}},
+     capped_crf_test_vectors},
 };
 /* clang-format on */
 
@@ -170,7 +180,7 @@ class CodingOptionTest : public SvtAv1E2ETestFramework {
         EXPECT_GE(config->max_qp_allowed, actual_max_qp)
             << "Max qp allowd " << config->max_qp_allowed << " actual "
             << actual_max_qp;
-        if (config->rate_control_mode == SVT_AV1_RC_MODE_CQP_OR_CRF) {
+        if (config->rate_control_mode == SVT_AV1_RC_MODE_CQP_OR_CRF && config->max_bit_rate == 0) {
             EXPECT_EQ(actual_min_qp, actual_max_qp)
                 << "QP fluctuate in const qp mode";
         }

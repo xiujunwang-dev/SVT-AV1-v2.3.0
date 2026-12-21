@@ -52,7 +52,7 @@ else:
 # Before a SIGINT is seen, wait(p) will simply call p.wait() and
 # return the result. Once a SIGINT has been seen (in the main process
 # or a subprocess, including the one the current call is waiting for),
-# wait(p) will call p.terminate() and raise ProcessWasInterrupted.
+# wait(p) will stop the test and raise ProcessWasInterrupted.
 class SigintHandler(object):
   class ProcessWasInterrupted(Exception):
     pass
@@ -68,11 +68,22 @@ class SigintHandler(object):
     self.__got_sigint = False
     signal.signal(signal.SIGINT, lambda signal_num, frame: self.interrupt())
 
+  @staticmethod
+  def _stop(p):
+    # Death tests can leave a child blocked even after the test runner exits.
+    if os.name == 'posix':
+      try:
+        os.killpg(p.pid, signal.SIGKILL)
+      except ProcessLookupError:
+        pass
+    else:
+      p.kill()
+
   def __on_sigint(self):
     self.__got_sigint = True
     while self.__processes:
       try:
-        self.__processes.pop().terminate()
+        self._stop(self.__processes.pop())
       except OSError:
         pass
 
@@ -87,13 +98,13 @@ class SigintHandler(object):
   def wait(self, p, timeout_per_test):
     with self.__lock:
       if self.__got_sigint:
-        p.terminate()
+        self._stop(p)
       self.__processes.add(p)
     try:
       code = p.wait(timeout_per_test)
-    except subprocess.TimeoutExpired :
-      p.terminate()
-      self.__processes.remove(p)
+    except subprocess.TimeoutExpired:
+      self._stop(p)
+      p.wait()
       code = -errno.ETIME
     with self.__lock:
       self.__processes.discard(p)
@@ -239,7 +250,8 @@ class Task(object):
   def run(self, timeout_per_test):
     begin = time.time()
     with open(self.log_file, 'w') as log:
-      task = subprocess.Popen(self.test_command, stdout=log, stderr=log)
+      task = subprocess.Popen(self.test_command, stdout=log, stderr=log,
+                              start_new_session=(os.name == 'posix'))
       try:
         self.exit_code = sigint_handler.wait(task, timeout_per_test)
       except sigint_handler.ProcessWasInterrupted:
@@ -385,7 +397,7 @@ class FilterFormat(object):
                                task.test_name, task.runtime_ms))
       if task.exit_code != 0:
         signal_name = None
-        if task.exit_code < 0:
+        if task.exit_code is not None and task.exit_code < 0:
           try:
             signal_name = signal.Signals(-task.exit_code).name
           except ValueError:

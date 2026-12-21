@@ -130,6 +130,7 @@ class RefDecoder {
         uint32_t frame_bit_rate;
         StreamInfo() {
             format = IMG_FMT_420;
+            bit_depth = 0;
             tile_rows = 0;
             tile_cols = 0;
             min_block_size = 128;
@@ -177,6 +178,10 @@ class RefDecoder {
      */
     StreamInfo *get_stream_info() {
         return &stream_info_;
+    }
+
+    uint32_t decoded_frame_count() const {
+        return dec_frame_cnt_;
     }
 
     void set_invert_tile_decoding_order();

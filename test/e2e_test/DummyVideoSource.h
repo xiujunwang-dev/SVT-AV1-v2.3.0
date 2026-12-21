@@ -65,7 +65,12 @@ class DummyVideoSource : public VideoSource {
                 create_pattern(single_line_pattern[i], i);
         }
 
-        init_frame_buffer();
+        const uint32_t chroma_size =
+            luma_size >> (width_downsize_ + height_downsize_);
+        frame_size_ = (luma_size + 2 * chroma_size) * bytes_per_sample_;
+        const EbErrorType status = init_frame_buffer();
+        if (status != EB_ErrorNone)
+            return status;
 
         init_pos_ = init_pos;
         if (frame_count == 0)

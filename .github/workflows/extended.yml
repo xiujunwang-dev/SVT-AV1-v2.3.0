@@ -129,17 +129,42 @@ jobs:
         uses: ./.github/actions/compile
         with:
           cmake_build_type: RelWithDebInfo
-          extra_cmake_flags: -DBUILD_TESTING=ON -DBUILD_APPS=OFF
-          build_targets: SvtAv1UnitTests,SvtAv1ApiTests,SvtAv1E2ETests
+          extra_cmake_flags: -DBUILD_TESTING=ON -DBUILD_APPS=ON
+          build_targets: SvtAv1UnitTests,SvtAv1ApiTests,SvtAv1E2ETests,SvtAv1EncApp
       - name: Upload unit test files
         uses: actions/upload-artifact@v7.0.0
         with:
           name: linux-unit-test-artifacts
-          path: Bin/RelWithDebInfo/SvtAv1*Tests
+          path: |
+            Bin/RelWithDebInfo/SvtAv1*Tests
+            Bin/RelWithDebInfo/SvtAv1EncApp
           if-no-files-found: *artifact-if-no-files-found
           retention-days: *artifact-retention-days
           compression-level: &artifact-compression-level 9
           overwrite: &artifact-overwrite true
+
+  capped-crf-regression:
+    name: Capped CRF regression
+    needs: linux-gcc-static-debug-unittests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          sparse-checkout: test/
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          name: linux-unit-test-artifacts
+          path: Bin/RelWithDebInfo/
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Check QP ceilings, overshoot and plain CRF
+        run: |
+          chmod +x Bin/RelWithDebInfo/SvtAv1EncApp
+          python3 -u test/check_capped_crf.py Bin/RelWithDebInfo/SvtAv1EncApp
 
   linux-unit-tests:
     name: Linux Unit Tests (shard ${{ matrix.shard }})
@@ -147,10 +172,11 @@ jobs:
       - linux-gcc-static-debug-unittests
       - prep-test-vectors
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy: &unit-test-shard-strategy
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
-      fail-fast: true
+      fail-fast: false
     env:
       TOTAL_SHARDS: &unit-test-shard-count 16
       DEBIAN_FRONTEND: noninteractive
@@ -203,7 +229,8 @@ jobs:
         run: |
           mkdir -p reports ~/.cache
           chmod +x Bin/RelWithDebInfo/*Tests
-          python3 ./test/gtest_parallel.py \
+          python3 -u ./test/gtest_parallel.py \
+            --timeout_per_test=300 --timeout=1500 \
             --print_test_times \
             --shard_index=${{ matrix.shard }} \
             --shard_count=${{ env.TOTAL_SHARDS }} \
